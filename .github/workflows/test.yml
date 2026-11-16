@@ -1,0 +1,10 @@
+name: Windows PowerShell tests
+on: [push, pull_request]
+jobs:
+  test:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Run isolated worker tests
+        shell: powershell
+        run: ./tests/Test-Worker.ps1
