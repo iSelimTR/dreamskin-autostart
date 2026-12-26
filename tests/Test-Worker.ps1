@@ -37,11 +37,15 @@ $result = Invoke-AutoTheme -DreamSkinRoot $skin -LogRoot $logs -DelaySeconds 0 -
 Assert ($result.Status -eq 'Paused' -and -not (Test-Path (Join-Path $scripts 'count.txt'))) 'Pause prevents application'
 Remove-Item -LiteralPath $paused
 Set-Content (Join-Path $scripts 'fail-once') ''
-$result = Invoke-AutoTheme -DreamSkinRoot $skin -LogRoot $logs -DelaySeconds 0 -RetrySeconds 0 -Attempts 3 -NoTray
-Assert ($result.Status -eq 'Applied' -and $result.Attempt -eq 2) 'Transient failure retries and verifies real child output'
+$result = Invoke-AutoTheme -DreamSkinRoot $skin -LogRoot $logs -DelaySeconds 0 -NoTray
+Assert ($result.Status -eq 'Failed' -and [int](Get-Content (Join-Path $scripts 'count.txt')) -eq 1) 'Failed application runs exactly once without retrying'
+$result = Invoke-AutoTheme -DreamSkinRoot $skin -LogRoot $logs -DelaySeconds 0 -NoTray
+Assert ($result.Status -eq 'Applied' -and $result.Attempt -eq 1) 'Successful application verifies real child output'
 Set-Content -LiteralPath (Join-Path $scripts 'verify-dream-skin.ps1') -Value 'Write-Output "not JSON"; exit 0' -Encoding UTF8
-$result = Invoke-AutoTheme -DreamSkinRoot $skin -LogRoot $logs -DelaySeconds 0 -RetrySeconds 0 -Attempts 2 -NoTray
+$countBefore = [int](Get-Content (Join-Path $scripts 'count.txt'))
+$result = Invoke-AutoTheme -DreamSkinRoot $skin -LogRoot $logs -DelaySeconds 0 -NoTray
 Assert ($result.Status -eq 'Failed') 'Exit zero alone never claims a rendered theme'
+Assert ([int](Get-Content (Join-Path $scripts 'count.txt')) -eq ($countBefore + 1)) 'Failed verification never relaunches the application'
 Assert (-not (Test-RenderedTheme '{"targets":[{"result":{"pass":true}}]}')) 'Incomplete renderer evidence is rejected'
 Assert (-not (Test-RenderedTheme '{"targets":[{"result":{"pass":false,"installed":true,"stylePresent":true}}]}')) 'Failed verification is rejected'
 $result = Invoke-AutoTheme -DreamSkinRoot (Join-Path $fixture 'missing') -LogRoot $logs -DelaySeconds 0 -NoTray

@@ -46,7 +46,7 @@ function Test-RenderedTheme {
 
 function Invoke-AutoTheme {
     param([string]$DreamSkinRoot, [string]$LogRoot, [int]$DelaySeconds = 20,
-          [int]$Attempts = 3, [int]$RetrySeconds = 20, [switch]$CheckOnly, [switch]$NoTray)
+          [switch]$CheckOnly, [switch]$NoTray)
     $scripts = Join-Path $DreamSkinRoot 'engine\scripts'
     $start = Join-Path $scripts 'start-dream-skin.ps1'
     $verify = Join-Path $scripts 'verify-dream-skin.ps1'
@@ -86,35 +86,32 @@ function Invoke-AutoTheme {
             '-NoProfile -STA -ExecutionPolicy RemoteSigned -File "' + $tray + '"') | Out-Null
         # Upstream owns the tray mutex; an existing tray is reused.
     }
-    for ($attempt = 1; $attempt -le $Attempts; $attempt++) {
-        if (Test-Path -LiteralPath $paused) {
-            Write-AutoLog 'User paused; stopping retries.'
-            return @{ Status = 'Paused' }
-        }
-        Write-AutoLog "Apply attempt $attempt/$Attempts."
-        $run = Invoke-ThemeChild -Script $start -ExtraArguments @(
-            '-RequireUnpaused','-OperationLockTimeoutMilliseconds','15000') `
-            -LogRoot $LogRoot -Label 'apply'
-        if ($run.Timeout) {
-            Write-AutoLog 'Apply timed out; no automatic retry of an uncertain operation.'
+    if (Test-Path -LiteralPath $paused) {
+        Write-AutoLog 'User paused; stopping application.'
+        return @{ Status = 'Paused' }
+    }
+    Write-AutoLog 'Apply attempt 1/1. Automatic retries are disabled.'
+    $run = Invoke-ThemeChild -Script $start -ExtraArguments @(
+        '-RequireUnpaused','-OperationLockTimeoutMilliseconds','15000') `
+        -LogRoot $LogRoot -Label 'apply'
+    if ($run.Timeout) {
+        Write-AutoLog 'Apply timed out; no automatic retry of an uncertain operation.'
+        return @{ Status = 'Timeout' }
+    }
+    if (Test-Path -LiteralPath $paused) { return @{ Status = 'Paused' } }
+    if ($run.ExitCode -eq 0) {
+        $checked = Invoke-ThemeChild -Script $verify -ExtraArguments @() `
+            -LogRoot $LogRoot -Label 'verify' -TimeoutSeconds 60
+        if ($checked.Timeout) {
+            Write-AutoLog 'Verification timed out; inspect upstream state before retrying.'
             return @{ Status = 'Timeout' }
         }
-        if (Test-Path -LiteralPath $paused) { return @{ Status = 'Paused' } }
-        if ($run.ExitCode -eq 0) {
-            $checked = Invoke-ThemeChild -Script $verify -ExtraArguments @() `
-                -LogRoot $LogRoot -Label 'verify' -TimeoutSeconds 60
-            if ($checked.Timeout) {
-                Write-AutoLog 'Verification timed out; inspect upstream state before retrying.'
-                return @{ Status = 'Timeout' }
-            }
-            if ($checked.ExitCode -eq 0 -and (Test-RenderedTheme -Output $checked.Output)) {
-                Write-AutoLog 'Rendered theme verified successfully.'
-                return @{ Status = 'Applied'; Attempt = $attempt }
-            }
-            Write-AutoLog 'Renderer verification failed; see verify stdout/stderr logs.'
-        } else { Write-AutoLog "Apply exited $($run.ExitCode); see apply stdout/stderr logs." }
-        if ($attempt -lt $Attempts -and $RetrySeconds -gt 0) { Start-Sleep -Seconds $RetrySeconds }
-    }
-    Write-AutoLog 'Stopped after bounded retries. Existing Codex was never forcibly restarted.'
-    return @{ Status = 'Failed'; Attempts = $Attempts }
+        if ($checked.ExitCode -eq 0 -and (Test-RenderedTheme -Output $checked.Output)) {
+            Write-AutoLog 'Rendered theme verified successfully.'
+            return @{ Status = 'Applied'; Attempt = 1 }
+        }
+        Write-AutoLog 'Renderer verification failed; see verify stdout/stderr logs.'
+    } else { Write-AutoLog "Apply exited $($run.ExitCode); see apply stdout/stderr logs." }
+    Write-AutoLog 'Stopped after one attempt. No automatic retry.'
+    return @{ Status = 'Failed'; Attempts = 1 }
 }
